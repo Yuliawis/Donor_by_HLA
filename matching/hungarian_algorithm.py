@@ -1,123 +1,114 @@
-"""Hungarian algorithm (raw version)"""
+"""Hungarian algorithm (temp version)"""
 
 import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+MAX_SCORE = 100
 
 
-def get_e(edges):
-    """Builds an adjacency list"""
-    e = {}
-    for v1, v2 in edges:
-        v1, v2 = list(map(int, [v1, v2]))
+def build_cost(similarity, threshold):
+    """
+    Turns raw similarity matrix into a cost matrix for the hungarian algorithm.
 
-        e.setdefault(v1, [])
-        e.setdefault(v2, [])
+    similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
+    threshold: minimum similarity to make a pair (e.g. 60%).
 
-        e[v1].append(v2)
-        e[v2].append(v1)
-    return e
+    Returns a matrix (n x (m + n)):
+    - first m columns: 100 - similarity (inf if below threshold);
+    - last n columns: 'no donor' option, one per recipient (cost 100).
+    """
+    similarity = np.asarray(similarity, dtype=float)
+    n, m = similarity.shape
+    cost = np.full(shape=(n, n + m), fill_value=np.inf)
+    cost[:, :m][similarity >= threshold] = (
+        MAX_SCORE - similarity[similarity >= threshold]
+    )
+    for i in range(n):
+        cost[i, m + i] = MAX_SCORE
+    return cost
 
 
-def dfs(v, mt, e, used):
-    """Tries to find an augmenting path from row vertex v (Kuhn's algorithm)"""
-    if v in used:
-        return False
+def hungarian(cost):
+    """
+    A temp hungarian algorithm itself.
+    Uses scipy version for now.
 
-    used.add(v)
+    Finds the cheapest assignment (each row gets one column).
 
-    for u in e.get(v, []):
-        to = mt[u]
+    Returns (col_of_row, total_cost, u, v); u and v are potentials and are None for now.
+    """
+    rows, col_of_row = linear_sum_assignment(cost)
 
-        if to == -1:
-            mt[u] = v
-            return True
+    #       col_of_row,     total cost,                         u, v
+    return col_of_row, np.sum(cost[rows, col_of_row]), None, None
 
-        if dfs(to, mt, e, used):
-            mt[u] = v
-            return True
-    return False
+
+def decode(col_of_row, similarity):
+    """
+    Converts the hungarian result into a readable assignment.
+    None means 'no donor'.
+    """
+    similarity = np.asarray(similarity, dtype=float)
+    n, m = similarity.shape
+
+    pairs = [int(j) if j < m else None for j in col_of_row]
+    scores = [
+        float(similarity[i, d]) if d is not None else None for i, d in enumerate(pairs)
+    ]
+    unmatched = [i for i, d in enumerate(pairs) if d is None]
+
+    return {
+        "pairs": pairs,
+        "scores": scores,
+        "total": float(sum(score for score in scores if score is not None)),
+        "n_matched": n - len(unmatched),
+        "unmatched": unmatched,
+    }
+
+
+# ===> USE THIS <===
+def solve(similarity, threshold):
+    """
+    Best assignment of donors to recipients.
+
+    similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
+    threshold: minimum similarity to make a pair (e.g. 60%).
+
+    Returns a dict:
+    - pairs: donor index for each recipient, or None (no donor);
+    - scores: similarity of each pair, or None;
+    - total: sum of similarities;
+    - n_matched: number of recipients with a donor;
+    - unmatched: indices of recipients without a donor.
+    """
+    col_of_row, _, _, _ = hungarian(build_cost(similarity, threshold))
+    return decode(col_of_row, similarity)
+
+
+# ---------------------------------------------------------------------------
+# ===> TEMPORARY DATA GENERATOR (u can use it for now) <===
+# ---------------------------------------------------------------------------
+def get_random_similarity_matrix(n, m, seed=67):
+    """Random n x m similarity matrix for testing (NOT real HLA data)."""
+    rng = np.random.default_rng(seed)
+    points = rng.binomial(n=20, p=0.5, size=(n, m))  # 0..20 points, mostly ~10
+    return points * 5.0
 
 
 def main():
-    """Main function (user-friendly)"""
-    n = int(input("matrix size (n x n), n:\t"))
-    m = []
+    """A showcase."""
+    similarity = np.array([[90, 85, 10], [88, 20, 15], [30, 70, 60]])
+    print(solve(similarity, threshold=80))
 
-    print("[enter row by row, elements separated by space]")
+    similarity = get_random_similarity_matrix(5, 8)  # u can specify a seed for testing
+    print(similarity)  # generated matrix looks like this <--
 
-    for _ in range(n):
-        row = list(map(int, input("\t").strip().split()))
-        m.append(row)
-
-    m = np.array(m)
-
-    a = np.copy(m)
-    a = a - np.reshape(np.min(a, axis=1), shape=(n, 1))
-    a = a - np.reshape(np.min(a, axis=0), shape=(1, n))
-
-    mt = {i + n: -1 for i in range(n)}
-    pairo = 0
-
-    while True:
-
-        edges = np.argwhere(np.isclose(a, 0))
-        edges = edges + (0, n)
-
-        e = get_e(edges)
-
-        matched_rows = set(mt.values())
-        for v_i in range(n):
-            if v_i not in matched_rows:
-                pairo += dfs(v_i, mt, e, set())
-
-        if pairo == n:
-            break
-
-        matched_rows = set(mt.values())
-        free_v = [i for i in range(n) if i not in matched_rows]
-
-        v_visited = set(free_v)
-        u_visited = set()
-        stack = list(free_v)
-
-        while stack:
-            v_curr = stack.pop()
-
-            for p in np.argwhere(np.isclose(a[v_curr], 0)).ravel():
-                u_curr = int(p) + n
-
-                if u_curr not in u_visited:
-                    u_visited.add(u_curr)
-                    v_next = mt[u_curr]
-
-                    if v_next != -1 and v_next not in v_visited:
-                        v_visited.add(v_next)
-                        stack.append(v_next)
-
-        u_visited = {u - n for u in u_visited}
-
-        not_covered = [
-            a[i, j]
-            for i in range(n)
-            for j in range(n)
-            if i in v_visited and j not in u_visited
-        ]
-
-        min_val = min(not_covered)
-
-        rows = list(v_visited)
-        a[rows, :] -= min_val
-
-        cols = list(u_visited)
-        a[:, cols] += min_val
-
-    total = 0
-
-    for u, v in mt.items():
-        u -= n
-        total += m[v, u]
-    total = int(total)
-
-    print(total)
+    similarity = get_random_similarity_matrix(200, 300)
+    res = solve(similarity, threshold=60)
+    print(
+        f'\nrandom 200x300, threshold 60: total {res["total"]:.0f}, '
+        f'matched {res["n_matched"]}, without donor {len(res["unmatched"])}'
+    )
 
 
 if __name__ == "__main__":
