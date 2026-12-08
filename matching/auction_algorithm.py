@@ -34,7 +34,8 @@ def auction_algorithm(benefit, allowed):
         val = np.where(allowed[i], benefit[i] - price, -np.inf)
 
         j1 = int(np.argmax(val))
-        w1 = val[j1] = -np.inf
+        w1 = val[j1] 
+        val[j1] = -np.inf
         w2 = val.max()
 
         if w2 == -np.inf:
