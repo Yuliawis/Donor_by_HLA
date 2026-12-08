@@ -8,7 +8,19 @@ EPS = 1e-5
 
 def auction_algorithm(benefit, allowed):
     """
-    Auction algorithm
+    Bertsekas auction algorithm which finds an assignment with maximum total benefit.
+
+    Recipients (rows) bid for columns (donors + 'no donor' options).
+    Each free recipient picks the column with the best profit
+    (benefit - price), raises its price by (best - second best + eps)
+    and takes it; the previous owner becomes free and bids again.
+    Prices only grow, so the algorithm always stops.
+
+    benefit: n x k matrix (n <= k), benefit[i][j] = -cost[i][j].
+    allowed: n x k boolean matrix, False means the pair is forbidden
+             (similarity below threshold).
+
+    Returns col_of_row: array of length n, column index for each recipient.
     """
     n, k = benefit.shape
     price = np.zeros(k)
