@@ -2,30 +2,7 @@
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
-
-MAX_SCORE = 100
-
-
-def build_cost(similarity, threshold):
-    """
-    Turns raw similarity matrix into a cost matrix for the hungarian algorithm.
-
-    similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
-    threshold: minimum similarity to make a pair (e.g. 60%).
-
-    Returns a matrix (n x (m + n)):
-    - first m columns: 100 - similarity (inf if below threshold);
-    - last n columns: 'no donor' option, one per recipient (cost 100).
-    """
-    similarity = np.asarray(similarity, dtype=float)
-    n, m = similarity.shape
-    cost = np.full(shape=(n, n + m), fill_value=np.inf)
-    cost[:, :m][similarity >= threshold] = (
-        MAX_SCORE - similarity[similarity >= threshold]
-    )
-    for i in range(n):
-        cost[i, m + i] = MAX_SCORE
-    return cost
+from matching.common import build_cost, decode, get_random_similarity_matrix
 
 
 def hungarian(cost):
@@ -41,29 +18,6 @@ def hungarian(cost):
 
     #       col_of_row,     total cost,                         u, v
     return col_of_row, np.sum(cost[rows, col_of_row]), None, None
-
-
-def decode(col_of_row, similarity):
-    """
-    Converts the hungarian result into a readable assignment.
-    None means 'no donor'.
-    """
-    similarity = np.asarray(similarity, dtype=float)
-    n, m = similarity.shape
-
-    pairs = [int(j) if j < m else None for j in col_of_row]
-    scores = [
-        float(similarity[i, d]) if d is not None else None for i, d in enumerate(pairs)
-    ]
-    unmatched = [i for i, d in enumerate(pairs) if d is None]
-
-    return {
-        "pairs": pairs,
-        "scores": scores,
-        "total": float(sum(score for score in scores if score is not None)),
-        "n_matched": n - len(unmatched),
-        "unmatched": unmatched,
-    }
 
 
 # ===> USE THIS <===
@@ -83,16 +37,6 @@ def solve(similarity, threshold):
     """
     col_of_row, _, _, _ = hungarian(build_cost(similarity, threshold))
     return decode(col_of_row, similarity)
-
-
-# ---------------------------------------------------------------------------
-# ===> TEMPORARY DATA GENERATOR (u can use it for now) <===
-# ---------------------------------------------------------------------------
-def get_random_similarity_matrix(n, m, seed=67):
-    """Random n x m similarity matrix for testing (NOT real HLA data)."""
-    rng = np.random.default_rng(seed)
-    points = rng.binomial(n=20, p=0.5, size=(n, m))  # 0..20 points, mostly ~10
-    return points * 5.0
 
 
 def main():
