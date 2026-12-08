@@ -39,3 +39,15 @@ def auction_algorithm(benefit, allowed):
         col_of_row[i] = j1
 
     return col_of_row
+
+
+def solve(similarity, threshold):
+    """
+    Best assignment of donors to recipients via the auction algorithm
+    """
+    cost = build_cost(similarity, threshold)
+    allowed = np.isfinite(cost)
+    benefit = -cost
+    col_of_row = auction_algorithm(benefit, allowed)
+
+    return decode(col_of_row, similarity)
