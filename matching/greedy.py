@@ -1,9 +1,14 @@
 """Code that implements greedy algorithm"""
 
+from matching.common import build_cost, decode
+
 
 def greedy(cost):
     """
-    Greedy algorithm
+    Greedy algorithm: repeatedly takes the cheapest pair whose
+    recipient and donor (column) are both still free.
+
+    Returns col_of_row: column index of cost matrix for each row.
     """
     n = len(cost)
     m = len(cost[0])
@@ -13,22 +18,26 @@ def greedy(cost):
 
     used_recipients = set()
     used_donors = set()
-    matched = []
+    col_of_row = [None] * n
 
-    total = 0
-
-    for c, recipient, donor in pairs:
+    for _, recipient, donor in pairs:
         if recipient in used_recipients or donor in used_donors:
             continue
 
-        matched.append((recipient, donor))
+        col_of_row[recipient] = donor
 
         used_donors.add(donor)
         used_recipients.add(recipient)
 
-        total += c
-
         if len(used_recipients) == n:
             break
 
-    return matched, total
+    return col_of_row
+
+
+def solve(similarity, threshold):
+    """
+    Greedy assignment of donors to recipients.
+    Same interface and result format as hungarian solve().
+    """
+    return decode(greedy(build_cost(similarity, threshold)), similarity)
