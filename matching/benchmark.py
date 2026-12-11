@@ -85,7 +85,7 @@ def run_benchmark(sizes=DEFAULT_SIZES, threshold=THRESHOLD, repeats=3, seed=67):
     return rows
 
 
-def plot(rows, path="benchmark.png"):
+def plot(rows, threshold=THRESHOLD, path="benchmark.png"):
     """Saves a time-vs-n plot (log scale) for every solver."""
     plt.figure(figsize=(8, 5))
 
@@ -98,7 +98,7 @@ def plot(rows, path="benchmark.png"):
     plt.xlabel(f"n (recipients), m = {DONORS_PER_RECIPIENT} n")
     plt.ylabel("time, s (log scale)")
     plt.yscale("log")
-    plt.title(f"Matching algorithms: running time (threshold {THRESHOLD}%)")
+    plt.title(f"Matching algorithms: running time (threshold {threshold:g}%)")
     plt.grid(True, alpha=0.3)
     plt.legend()
     plt.tight_layout()
@@ -120,7 +120,7 @@ def main():
     args = parser.parse_args()
 
     rows = run_benchmark(args.sizes, args.threshold, args.repeats)
-    plot(rows, args.out)
+    plot(rows, args.threshold, args.out)
 
 
 if __name__ == "__main__":
