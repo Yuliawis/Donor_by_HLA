@@ -18,7 +18,7 @@
 
 ### 1. Робота з даними - **Марта**
 
-*Частоти алелей HLA: AFND (allelefrequencies.net), популяція England North West, n = 298, для всіх п'яти локусів (A, B, C, DRB1, DQB1).
+*Частоти алелей HLA: AFND (https://allelefrequencies.net/hla/classical-allele-frequency-search/), популяція England North West, n = 298, для всіх п'яти локусів (A, B, C, DRB1, DQB1).
 
 *Чому Англія: для України в AFND є дані лише за локусом DRB1 (Ukraine Lvov, n = 102, і Ukraine Khmelnytskyi, n = 138), тому для однорідності всі локуси взято з однієї популяції.
 
