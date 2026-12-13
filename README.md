@@ -96,7 +96,7 @@ python cli.py unmatched --preset medium --recipient R5               # реци�
 python cli.py murty     --preset small -k 5 --diff 2                 # k найкращих розподілів
 python cli.py compare   --preset medium                              # порівняння методів
 python cli.py scenario  --preset small --remove D2 --add 2           # донори випали / прийшли нові
-python cli.py hungarian --preset small --play                        # угорський алгоритм покроково
+python cli.py hungarian --random --play                              # наш угорський покроково: u, v, dist, prev
 python cli.py data      --preset medium                              # групи крові, відсутні локуси
 python cli.py all       --preset small                               # усе поспіль
 ```
