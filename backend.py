@@ -10,8 +10,26 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
-import streamlit as st
+
+try:
+    import plotly.graph_objects as go
+except ImportError:  # the terminal CLI (cli.py) works without plotly
+    go = None
+
+try:
+    import streamlit as st
+except ImportError:  # the terminal CLI (cli.py) works without streamlit: caching becomes a no-op
+
+    class _NoStreamlit:
+        @staticmethod
+        def _no_cache(*args, **kwargs):
+            if args and callable(args[0]):
+                return args[0]
+            return lambda func: func
+
+        cache_data = cache_resource = _no_cache
+
+    st = _NoStreamlit()
 
 from data_prep.generator import PRESETS, generate_people, load_frequencies, make_person
 from data_prep.person import Person, PersonError

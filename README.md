@@ -78,6 +78,33 @@
 - [x] Детальне пояснення кожної пари: розбивка по локусах і алелях («чому підібрано саме цього донора»).
 - [x] Окремий список реципієнтів, які залишилися без донора (через недосягнення порогу).
 - [x] Оброблення вихідних данних з параметром групи крові, статистика показників груп крові у досліджуваних людей
+- [x] Термінальна версія інтерфейсу (`cli.py`, argparse): ті самі можливості, що й у GUI, без streamlit і plotly.
+
+---
+
+## Запуск
+
+Вебзастосунок: `streamlit run app.py`.
+
+Термінал (`cli.py`, та сама логіка з `backend.py`; потрібні лише `numpy`, `pandas`, `scipy`):
+
+```
+python cli.py results   --preset small --threshold 40 --csv out.csv  # таблиця пар і резервні донори
+python cli.py heatmap   --generate 12 15 --seed 42                   # теплова карта, [число] - обрані пари
+python cli.py explain   R1 [D3] --preset small                       # розбивка по локусах, «чому цей донор»
+python cli.py unmatched --preset medium --recipient R5               # реципієнти без донора і причини
+python cli.py murty     --preset small -k 5 --diff 2                 # k найкращих розподілів
+python cli.py compare   --preset medium                              # порівняння методів
+python cli.py scenario  --preset small --remove D2 --add 2           # донори випали / прийшли нові
+python cli.py hungarian --preset small --play                        # угорський алгоритм покроково
+python cli.py data      --preset medium                              # групи крові, відсутні локуси
+python cli.py all       --preset small                               # усе поспіль
+```
+
+Спільні параметри (як у бічній панелі GUI): `--people FILE | --preset NAME | --generate N M`, `--seed`, `--missing-rate`,
+`--max-recipients`, `--max-donors`, `--save-data FILE`, `--method {hungarian,auction,greedy}`, `--threshold`,
+`--no-blood-check`, `--weights A B DR`, `-k`, `--backups`, `--no-color`. Довідка: `python cli.py КОМАНДА -h`.
+
 ---
 
 ## Звіт і презентація (вся команда)
