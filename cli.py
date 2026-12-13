@@ -629,7 +629,7 @@ def common_parser(suppress=False):
 
     settings = parser.add_argument_group("налаштування")
     settings.add_argument("--method", choices=list(METHODS), default=d("hungarian"), help="метод (за замовчуванням hungarian)")
-    settings.add_argument("--threshold", type=float, default=d(60), help="мінімальний поріг схожості, %% (за замовчуванням 60)")
+    settings.add_argument("--threshold", type=float, default=d(50), help="мінімальний поріг схожості, %% (за замовчуванням 50)")
     settings.add_argument("--no-blood-check", action="store_true", help="не враховувати групу крові")
     settings.add_argument(
         "--weights", nargs=3, type=float, default=d([1.0, 2.0, 3.0]), metavar=("A", "B", "DR"), help="ваги локусів (1 2 3)"

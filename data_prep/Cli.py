@@ -40,7 +40,7 @@ def make_parser():
     match = commands.add_parser("match", help="підібрати пари реципієнт-донор")
     match.add_argument("--people", required=True, help="JSON-файл, де R... це реципієнти, а D... донори")
     match.add_argument("--algorithm", choices=["hungarian", "auction", "greedy"], default="hungarian")
-    match.add_argument("--threshold", type=float, default=60, help="мінімальна схожість у %% (за замовчуванням 60)")
+    match.add_argument("--threshold", type=float, default=50, help="мінімальна схожість у %% (за замовчуванням 50)")
     match.add_argument("--no-blood-check", action="store_true", help="не перевіряти групу крові")
     match.add_argument("--out", help="зберегти результат у CSV-файл")
     return parser

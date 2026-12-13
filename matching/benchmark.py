@@ -31,7 +31,7 @@ SOLVERS = {
 
 DEFAULT_SIZES = [10, 50, 100, 200, 500, 1000]
 DONORS_PER_RECIPIENT = 1.5  # m = 1.5 * n
-THRESHOLD = 60
+THRESHOLD = 50
 
 
 def measure(solve, similarity, threshold, repeats):

@@ -149,7 +149,8 @@ with st.sidebar:
         )
     st.divider()
     method = st.selectbox("Метод", list(METHODS), format_func=METHODS.get)
-    threshold = st.slider("Мінімальний поріг схожості, %", 0, 100, 60)
+    # 50% = половина балів (12 з 24); 60% не лягає на шкалу з кроком 100/24 і фактично означало 62.5%
+    threshold = st.slider("Мінімальний поріг схожості, %", 0, 100, 50)
     check_blood = st.checkbox(
         "Враховувати групу крові",
         value=True,
