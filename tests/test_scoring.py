@@ -2,18 +2,12 @@
 Checks for scoring. 
 """
 
+import sys
+
 from matching.common import is_valid
 from matching.hungarian_algorithm import solve
 from scoring.similarity import allele_score, compatibility, locus_score, mismatches, similarity_matrix
-
-
-def check(name, got, expected):
-    """Prints OK if the function returned what we expected."""
-    if got == expected:
-        print("OK     ", name)
-        return True
-    print("ERROR  ", name, "- got", got, "but expected", expected)
-    return False
+from tests.checks import check, summary
 
 
 person = {"A": ["A*02:01", "A*24:02"], "B": ["B*07:02", "B*44:03"], "DRB1": ["DRB1*15:01", "DRB1*04:01"]}
@@ -75,4 +69,5 @@ result = solve(similarity, threshold=60)
 results.append(check("solve() takes our matrix", is_valid(result, similarity, 60), True))
 results.append(check("each recipient gets the same person", result["pairs"], [1, 0]))
 
-print(f"\nPassed {results.count(True)} of {len(results)}")
+print()
+sys.exit(summary(results))
