@@ -16,7 +16,7 @@ Run from the repository root:
     python cli.py murty --preset small -k 5 --diff 2
     python cli.py compare --preset medium
     python cli.py scenario --preset small --remove D2 D4 --add 2
-    python cli.py hungarian --preset small --play
+    python cli.py hungarian --random --play            # our Hungarian algorithm step by step
     python cli.py data --preset medium
     python cli.py all --preset small                   # every section one after another
 
@@ -40,6 +40,8 @@ import backend
 from backend import FORBIDDEN, METHODS, TOLERANCE, total
 from data_prep.generator import PRESETS, FrequencyError, generate_people
 from data_prep.person import PersonError
+from matching import hungarian_trace
+from matching.common import build_cost, get_random_similarity_matrix
 from matching.murty_algorithm import backups, k_best
 from scoring.similarity import similarity_matrix
 
@@ -520,64 +522,151 @@ def cmd_scenario(ctx):
 
 
 # ---------------------------------------------------------------- 8. Hungarian step by step
-def print_step(step, number, n_steps, recipient_labels, donor_labels):
-    matrix = np.array(step["M"])
-    size = len(matrix)
-    assigned = set(map(tuple, step["assign"]))
+def _num(value):
+    if np.isinf(value):
+        return "∞"
+    value = float(value)
+    return str(int(round(value))) if abs(value - round(value)) < 1e-9 else f"{value:.1f}"
+
+
+def _changed(state, before, key, index):
+    "Did state[key][index] change since the previous step"
+    if before is None or key not in state or key not in before:
+        return False
+    old, new = before[key][index], state[key][index]
+    if isinstance(new, (bool, np.bool_)):
+        return bool(old) != bool(new)
+    if np.isinf(old) and np.isinf(new):
+        return False
+    return abs(float(old) - float(new)) > 1e-9
+
+
+def print_trace_step(steps, index, cost, recipient_ids, donor_ids):
+    "One step of matching/hungarian_trace.py: cost with u, v and the arrays of the code"
+    step = steps[index]
+    state, kind = step["state"], step["kind"]
+    before = steps[index - 1]["state"] if index > 0 else None
+    step_title, text = hungarian_trace.describe(step, recipient_ids, donor_ids)
+    phase = state.get("r")
+    where = f"фаза {phase + 1}/{len(recipient_ids)}" if phase is not None else (
+        "підготовка" if kind == "build" else "відповідь")
     print()
-    print(color(f"Крок {number}/{n_steps - 1}: {step['title']}", "1"))
-    print(step["text"])
-    cell = max(6, max(width(label) for label in donor_labels) + 2)
-    label_size = max(width(label) for label in recipient_labels) + 2
-    marks = "".join(pad("▼" if c in step["cols"] else "", cell, True) for c in range(size))
-    if step["cols"]:
-        print(pad("", label_size) + color(marks, "31"))
-    print(pad("", label_size) + "".join(pad(label, cell, True) for label in donor_labels))
-    for r in range(size):
-        line = pad(recipient_labels[r], label_size)
-        for c in range(size):
-            value = int(matrix[r, c])
-            text = f"[{value}]" if (r, c) in assigned else str(value)
-            shown = pad(text, cell, True)
-            if (r, c) in assigned:
-                shown = color(shown, "1;32")
-            elif r in step["rows"] or c in step["cols"]:
-                shown = color(shown, "31")
-            elif step["zeros"] and value == 0:
-                shown = color(shown, "1;32")
-            line += shown
-        print(line + (color("  ◄", "31") if r in step["rows"] else ""))
-    if step["rows"] or step["cols"]:
-        print("◄ / ▼ - покриті рядки і стовпці (лінії покриття нулів).")
-    if assigned:
-        print("[число] - призначення.")
+    print(color(f"Крок {index + 1}/{len(steps)} · {where} · {step_title}", "1;36"))
+    print(text)
+
+    n, n_cols = cost.shape
+    labels = [hungarian_trace.column_label(col, recipient_ids, donor_ids) for col in range(n_cols)]
+    u, v, col_of_row = state["u"], state["v"], state["col_of_row"]
+    d, r_old, better = state.get("d"), state.get("r_old"), state.get("better")
+    chain = set(map(tuple, state.get("chain", [])))
+    settled = state.get("settled")
+    finish = d if kind in ("found", "potentials") else None
+    same_phase = before is not None and before.get("r") == phase
+
+    values = []
+    if "max_dist" in state:
+        values.append(f"max_dist = {_num(state['max_dist'])}")
+    if r_old is not None and kind in ("pick", "relax"):
+        values.append(f"r_old = {'-1 (вільний)' if r_old == -1 else recipient_ids[r_old]}")
+    if d is not None and kind in ("pick", "relax", "found"):
+        values.append(f"d = {labels[d]}")
+    if values:
+        print(color("   ".join(values), "33"))
+
+    # cells as (text, colour code)
+    def cost_cell(i, j):
+        value = cost[i, j]
+        text = "∞" if np.isinf(value) else f"{_num(value)}/{_num(value - u[i] - v[j])}"
+        code = "90" if np.isinf(value) else ""
+        if not np.isinf(value) and abs(value - u[i] - v[j]) < 1e-9:
+            code = "32"
+        if better is not None and r_old is not None and i == r_old and better[j]:
+            code = "30;43"
+        if (i, j) in chain:
+            text, code = f"{{{text}}}", "1;35"
+        if col_of_row[i] == j:
+            text, code = f"[{text}]", "1;32"
+        if kind in ("pick", "found") and i == phase and j == d:
+            code = "1;30;43"
+        return text, code
+
+    rows = [("", [(label, "1;33" if (d == j and kind in ("pick", "relax", "found")) else "1")
+                  for j, label in enumerate(labels)], ("u", "1"), ("col_of_row", "1"))]
+    rows.append(("v", [(_num(v[j]), "1;33" if _changed(state, before, "v", j) else "")
+                       for j in range(n_cols)], ("", ""), ("", "")))
+    for i in range(n):
+        target = "—" if col_of_row[i] == -1 else labels[col_of_row[i]]
+        rows.append((
+            recipient_ids[i] + (" ◄" if i == phase and kind != "decode" else ""),
+            [cost_cell(i, j) for j in range(n_cols)],
+            (_num(u[i]), "1;33" if _changed(state, before, "u", i) else ""),
+            (target, "1;33" if _changed(state, before, "col_of_row", i) else ""),
+        ))
+    arrays = []
+    if "dist" in state:
+        arrays.append(("dist", [(_num(x), "1;33" if same_phase and _changed(state, before, "dist", j) else "")
+                                for j, x in enumerate(state["dist"])]))
+    if "new_dist" in state:
+        arrays.append(("new_dist", [(_num(x), "30;43" if better[j] else "90")
+                                    for j, x in enumerate(state["new_dist"])]))
+    if "prev" in state:
+        arrays.append(("prev", [(recipient_ids[int(x)], "1;33" if same_phase and _changed(state, before, "prev", j) else "")
+                                for j, x in enumerate(state["prev"])]))
+    if settled is not None:
+        arrays.append(("settled", [("◆" if j == finish else ("●" if x else "·"), "1;33" if x or j == finish else "90")
+                                   for j, x in enumerate(settled)]))
+    arrays.append(("row_of_col", [("—" if x == -1 else recipient_ids[int(x)],
+                                   "1;33" if _changed(state, before, "row_of_col", j) else "")
+                                  for j, x in enumerate(state["row_of_col"])]))
+
+    label_size = max(width(row[0]) for row in rows + arrays) + 1
+    cell = max(width(text) for row in rows[2:] for text, _ in row[1]) if n else 4
+    cell = max(cell, max(width(x) for x in labels), max(width(t) for _, arr in arrays for t, _ in arr)) + 2
+    u_size = max(4, max(width(row[2][0]) for row in rows) + 2)
+
+    def line(label, cells, u_cell=("", ""), tail=("", "")):
+        out = pad(label, label_size) + color(pad(u_cell[0], u_size, True), u_cell[1] or "0")
+        out += "".join(color(pad(text, cell, True), code) if code else pad(text, cell, True) for text, code in cells)
+        if tail[0]:
+            out += "   " + (color(tail[0], tail[1]) if tail[1] else tail[0])
+        print(out)
+
+    print(color("cost/зведена вартість (cost − u − v); [..] - пара, {..} - ланцюжок, жовте - змінилося", "90"))
+    for label, cells, u_cell, tail in rows:
+        line(label, cells, u_cell, tail)
+    print(pad("", label_size) + "─" * (u_size + cell * n_cols))
+    for label, cells in arrays:
+        line(label, cells)
+
 
 
 def cmd_hungarian(ctx):
     args = ctx.args
-    title("Покрокова робота угорського алгоритму на матриці 4×4")
+    n_rows, n_cols = args.size
+    title(f"Покрокова робота угорського алгоритму (matching/hungarian_algorithm.py), поріг {ctx.threshold:g}%")
+    if not (1 <= n_rows <= 8 and 1 <= n_cols <= 10):
+        raise ValueError("--size: від 1 до 8 реципієнтів і від 1 до 10 донорів")
     n_recipients, n_donors = ctx.similarity.shape
-    if not args.random and n_recipients >= 4 and n_donors >= 4:
-        matrix = np.rint(np.clip(ctx.similarity[:4, :4], 0, None)).astype(int)
-        if (ctx.similarity[:4, :4] < 0).any():
-            print("Несумісні за кров'ю пари (-1) у демонстрації показано як 0%.")
-        recipient_labels, donor_labels = ctx.recipient_ids[:4], ctx.donor_ids[:4]
-        print("Матриця: перші 4×4 з поточних даних.")
+    if args.random:
+        matrix = get_random_similarity_matrix(n_rows, n_cols, args.demo_seed)
+        recipient_labels = [f"R{i + 1}" for i in range(n_rows)]
+        donor_labels = [f"D{i + 1}" for i in range(n_cols)]
+        print(f"Випадкова матриця {n_rows}×{n_cols} (seed {args.demo_seed}).")
     else:
-        if not args.random:
-            print("У поточних даних менше 4 реципієнтів або донорів, тому показана випадкова матриця.")
-        matrix = np.random.default_rng(args.demo_seed).integers(20, 101, (4, 4))
-        recipient_labels, donor_labels = [f"R{i + 1}" for i in range(4)], [f"D{i + 1}" for i in range(4)]
-        print(f"Випадкова матриця (seed {args.demo_seed}).")
-    steps = backend.hungarian_steps(matrix)
+        n_rows, n_cols = min(n_rows, n_recipients), min(n_cols, n_donors)
+        matrix = ctx.similarity[:n_rows, :n_cols]
+        recipient_labels, donor_labels = ctx.recipient_ids[:n_rows], ctx.donor_ids[:n_cols]
+        print(f"Матриця: перші {n_rows}×{n_cols} з поточних даних (--random - випадкова).")
+    steps, _ = hungarian_trace.trace(matrix, ctx.threshold)
+    cost = build_cost(matrix, ctx.threshold)
     if args.step is not None:
-        if not 0 <= args.step < len(steps):
-            raise ValueError(f"--step має бути від 0 до {len(steps) - 1}")
-        print_step(steps[args.step], args.step, len(steps), recipient_labels, donor_labels)
+        if not 1 <= args.step <= len(steps):
+            raise ValueError(f"--step має бути від 1 до {len(steps)}")
+        print_trace_step(steps, args.step - 1, cost, recipient_labels, donor_labels)
         return
-    for number, step in enumerate(steps):
-        print_step(step, number, len(steps), recipient_labels, donor_labels)
-        if args.play and number < len(steps) - 1:
+    for index in range(len(steps)):
+        print_trace_step(steps, index, cost, recipient_labels, donor_labels)
+        if args.play and index < len(steps) - 1:
             time.sleep(args.delay)
 
 
@@ -629,7 +718,7 @@ def common_parser(suppress=False):
 
     settings = parser.add_argument_group("налаштування")
     settings.add_argument("--method", choices=list(METHODS), default=d("hungarian"), help="метод (за замовчуванням hungarian)")
-    settings.add_argument("--threshold", type=float, default=d(60), help="мінімальний поріг схожості, %% (за замовчуванням 60)")
+    settings.add_argument("--threshold", type=float, default=d(50), help="мінімальний поріг схожості, %% (за замовчуванням 50)")
     settings.add_argument("--no-blood-check", action="store_true", help="не враховувати групу крові")
     settings.add_argument(
         "--weights", nargs=3, type=float, default=d([1.0, 2.0, 3.0]), metavar=("A", "B", "DR"), help="ваги локусів (1 2 3)"
@@ -686,10 +775,11 @@ def make_parser():
     sub.add_argument("--scenario-seed", type=int, help="seed для випадкових змін (за замовчуванням випадковий)")
     sub.add_argument("--all-rows", action="store_true", help="показати всіх реципієнтів, а не лише змінених")
 
-    sub = add("hungarian", "покрокова демонстрація угорського алгоритму на матриці 4×4", cmd_hungarian)
-    sub.add_argument("--random", action="store_true", help="випадкова матриця замість перших 4×4 з даних")
+    sub = add("hungarian", "покроково: як працює наш угорський алгоритм (u, v, dist, prev, settled)", cmd_hungarian)
+    sub.add_argument("--size", nargs=2, type=int, default=[4, 5], metavar=("N", "M"), help="розмір матриці (4 5)")
+    sub.add_argument("--random", action="store_true", help="випадкова матриця замість перших N×M з даних")
     sub.add_argument("--demo-seed", type=int, default=7, help="seed випадкової матриці (7)")
-    sub.add_argument("--step", type=int, metavar="N", help="показати лише крок N")
+    sub.add_argument("--step", type=int, metavar="N", help="показати лише крок N (з 1)")
     sub.add_argument("--play", action="store_true", help="показувати кроки з паузою (автоплей)")
     sub.add_argument("--delay", type=float, default=1.4, help="пауза між кроками для --play, с (1.4)")
 

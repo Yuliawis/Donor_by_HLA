@@ -54,7 +54,7 @@ def k_best(similarity, k, threshold):
 
     similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
     k: how many assignments to find.
-    threshold: minimum similarity to make a pair (e.g. 60%).
+    threshold: minimum similarity to make a pair (e.g. 50%).
 
     Returns a list of up to k dicts, each in the same format as solve().
     """
@@ -119,7 +119,7 @@ def backups(similarity, k, threshold, n_backups=3):
 
     similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
     k: how many Murty assignments to look through (e.g. 10).
-    threshold: minimum similarity to make a pair (e.g. 60%).
+    threshold: minimum similarity to make a pair (e.g. 50%).
     n_backups: max number of backups per recipient.
 
     Returns a list of length n: for each recipient a list of tuples (donor, similarity),

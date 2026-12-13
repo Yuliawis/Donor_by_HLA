@@ -10,12 +10,14 @@ import time
 
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import streamlit as st
 
 import backend
 from backend import METHODS, total
 from data_prep.generator import FrequencyError
+from matching.common import build_cost, get_random_similarity_matrix
+from matching.hungarian_trace import trace as hungarian_trace
+import hungarian_view
 
 st.set_page_config(page_title="HLA-підбір донорів", page_icon="🧬", layout="wide")
 st.markdown(
@@ -26,18 +28,6 @@ st.markdown(
 TOLERANCE = backend.TOLERANCE
 MAX_CELLS = 250_000
 HEATMAP_WINDOW = 120
-
-
-def show_step(steps, step_index, recipient_labels, donor_labels, tag):
-    "Hungarian algorthm steps for visualisation"
-    step = steps[step_index]
-    st.markdown(f"**Крок {step_index + 1} з {len(steps)}. {step['title']}**")
-    st.write(step["text"])
-    st.plotly_chart(
-        backend.step_figure(step, recipient_labels, donor_labels),
-        key=f"hu_{tag}_{step_index}",
-        theme=None,
-    )
 
 
 # ---------------------------------------------------------------- side panel + title
@@ -149,7 +139,8 @@ with st.sidebar:
         )
     st.divider()
     method = st.selectbox("Метод", list(METHODS), format_func=METHODS.get)
-    threshold = st.slider("Мінімальний поріг схожості, %", 0, 100, 60)
+    # 50% = половина балів (12 з 24); 60% не лягає на шкалу з кроком 100/24 і фактично означало 62.5%
+    threshold = st.slider("Мінімальний поріг схожості, %", 0, 100, 50)
     check_blood = st.checkbox(
         "Враховувати групу крові",
         value=True,
@@ -564,25 +555,20 @@ with tabs[4]:
 with tabs[5]:
     comparison_df = backend.methods_benchmark(similarity, threshold)
     st.dataframe(comparison_df, hide_index=True)
-    sum_col, time_chart_col = st.columns(2)
-    sum_col.plotly_chart(
-        px.bar(
-            comparison_df,
-            x="Метод",
-            y="Сума схожості",
-            text="Сума схожості",
-            title="Сума схожості",
-        )
+    comparison_charts = backend.comparison_figures(comparison_df)
+    st.plotly_chart(comparison_charts["loss"], theme=None, key="cmp_loss")
+    pairs_chart_col, time_chart_col = st.columns(2)
+    pairs_chart_col.plotly_chart(comparison_charts["pairs"], theme=None, key="cmp_pairs")
+    time_chart_col.plotly_chart(comparison_charts["time"], theme=None, key="cmp_time")
+    st.caption(
+        "Втрата - на скільки відсотків сума схожості методу менша за найкращу. "
+        "Час - найкращий із трьох запусків, логарифмічна шкала. Кольори методів ті самі, що у звіті."
     )
-    time_chart_col.plotly_chart(
-        px.bar(
-            comparison_df,
-            x="Метод",
-            y="Час, мс",
-            text="Час, мс",
-            title="Час виконання, мс",
-        )
-    )
+    report_chart = backend.report_time_figure()
+    if report_chart is not None:
+        st.markdown("**Масштабування (з `report/figures/time.csv`)**")
+        st.plotly_chart(report_chart, theme=None, key="cmp_report_time")
+        st.caption("Випадкові матриці n × 1.5n; оновити: `python -m matching.report_plots`.")
 
 # ---------------------------------------------------------------- 7. Donor scenarios
 with tabs[6]:
@@ -737,43 +723,37 @@ with tabs[6]:
 
 # ---------------------------------------------------------------- 8. Hungarian animation
 with tabs[7]:
-    st.write("Покрокова робота угорського алгоритму на матриці 4×4.")
-    if "hu_seed" not in st.session_state:
-        st.session_state["hu_seed"] = 7
-    demo_source = st.radio(
-        "Матриця для демонстрації",
-        ["З поточних даних (перші 4×4)", "Випадкова 4×4"],
-        horizontal=True,
+    st.write(
+        "Покрокова робота нашого угорського алгоритму (`matching/hungarian_algorithm.py`): "
+        "потенціали `u`, `v` і пошук найдешевшого ланцюжка для кожного нового реципієнта."
     )
-    st.button(
-        "Нова випадкова матриця",
-        on_click=lambda: st.session_state.update(
-            hu_seed=st.session_state["hu_seed"] + 1
-        ),
+    source_col, rows_col, cols_col, seed_col = st.columns([2, 1, 1, 1])
+    demo_source = source_col.radio(
+        "Матриця", ["Випадкова", "З поточних даних"], horizontal=True
     )
-    if demo_source.startswith("З") and n_recipients >= 4 and n_donors >= 4:
-        demo_matrix = np.rint(np.clip(similarity[:4, :4], 0, None)).astype(int)
-        if (similarity[:4, :4] < 0).any():
-            st.caption("Несумісні за кров'ю пари (-1) у демонстрації показано як 0%.")
-        recipient_labels, donor_labels = recipient_ids[:4], donor_ids[:4]
+    demo_n = rows_col.number_input("Реципієнтів", 1, 6, min(4, n_recipients) or 1)
+    demo_m = cols_col.number_input("Донорів", 1, 8, min(5, n_donors) or 1)
+    demo_seed = seed_col.number_input("Seed", 0, 9999, 7, disabled=demo_source != "Випадкова")
+    if demo_source == "З поточних даних" and (demo_n > n_recipients or demo_m > n_donors):
+        st.info("У поточних даних менше людей - матрицю обрізано.")
+    if demo_source == "З поточних даних":
+        demo_n, demo_m = min(demo_n, n_recipients), min(demo_m, n_donors)
+        demo_similarity = similarity[:demo_n, :demo_m]
+        demo_recipients, demo_donors = recipient_ids[:demo_n], donor_ids[:demo_m]
     else:
-        if demo_source.startswith("З"):
-            st.info(
-                "У поточних даних менше 4 реципієнтів або донорів, тому показана випадкова матриця."
-            )
-        demo_matrix = np.random.default_rng(st.session_state["hu_seed"]).integers(
-            20, 101, (4, 4)
-        )
-        recipient_labels, donor_labels = [
-            f"R{recipient_index + 1}" for recipient_index in range(4)
-        ], [f"D{recipient_index + 1}" for recipient_index in range(4)]
+        demo_similarity = get_random_similarity_matrix(int(demo_n), int(demo_m), int(demo_seed))
+        demo_recipients = [f"R{index + 1}" for index in range(int(demo_n))]
+        demo_donors = [f"D{index + 1}" for index in range(int(demo_m))]
+    st.caption(f"Поріг схожості - з бічної панелі: {threshold}%.")
 
-    animation_steps = backend.hungarian_steps(demo_matrix)
+    animation_steps, _ = hungarian_trace(demo_similarity, threshold)
+    demo_cost = build_cost(demo_similarity, threshold)
     last_step = len(animation_steps) - 1
-    st.session_state.setdefault("hu_step", 0)
-    st.session_state["hu_step"] = int(
-        min(max(st.session_state["hu_step"], 0), last_step)
-    )
+    demo_key = (demo_source, int(demo_n), int(demo_m), int(demo_seed), threshold, data_signature)
+    if st.session_state.get("hu_key") != demo_key:
+        st.session_state["hu_key"] = demo_key
+        st.session_state["hu_step"] = 0
+    st.session_state["hu_step"] = int(min(max(st.session_state.get("hu_step", 0), 0), last_step))
 
     def _go(delta):
         """Перемістити індекс демонстраційного кроку на задану кількість позицій."""
@@ -781,34 +761,35 @@ with tabs[7]:
             min(max(st.session_state["hu_step"] + delta, 0), last_step)
         )
 
-    back_col, forward_col, play_col = st.columns([1, 1, 1])
-    back_col.button("◀ Назад", on_click=_go, args=(-1,))
-    forward_col.button("Вперед ▶", on_click=_go, args=(1,))
-    play = play_col.button("▶ Автоплей")
+    def _jump(kind):
+        """Перейти до наступного кроку заданого типу (наприклад, нової фази)."""
+        for index in range(st.session_state["hu_step"] + 1, last_step + 1):
+            if animation_steps[index]["kind"] == kind:
+                st.session_state["hu_step"] = index
+                return
+        st.session_state["hu_step"] = last_step
+
+    back_col, forward_col, phase_col, play_col, speed_col = st.columns([1, 1, 1.3, 1, 1.4])
+    back_col.button("◀ Назад", on_click=_go, args=(-1,), use_container_width=True)
+    forward_col.button("Вперед ▶", on_click=_go, args=(1,), use_container_width=True)
+    phase_col.button("⏭ Наступна фаза", on_click=_jump, args=("init",), use_container_width=True)
+    play = play_col.button("▶ Автоплей", use_container_width=True)
+    delay = speed_col.select_slider("Пауза, с", [0.5, 1.0, 1.5, 2.0, 3.0], value=1.5)
     st.slider("Крок", 0, last_step, key="hu_step")
 
-    holder = st.container()
+    def _render(index):
+        return hungarian_view.step_html(
+            animation_steps, index, demo_similarity, threshold,
+            demo_recipients, demo_donors, demo_cost,
+        )
+
+    holder = st.empty()
     if play:
-        placeholder = holder.empty()
-        for step_index in range(last_step + 1):
-            with placeholder.container():
-                show_step(
-                    animation_steps,
-                    step_index,
-                    recipient_labels,
-                    donor_labels,
-                    f"p{step_index}",
-                )
-            time.sleep(1.4)
+        for step_index in range(st.session_state["hu_step"], last_step + 1):
+            holder.html(_render(step_index))
+            time.sleep(delay)
     else:
-        with holder:
-            show_step(
-                animation_steps,
-                st.session_state["hu_step"],
-                recipient_labels,
-                donor_labels,
-                "cur",
-            )
+        holder.html(_render(st.session_state["hu_step"]))
 
 # ---------------------------------------------------------------- 9. Data analysis
 with tabs[8]:
@@ -817,13 +798,4 @@ with tabs[8]:
     table_col, chart_col = st.columns([1, 1])
     table_col.markdown("**Групи крові**")
     table_col.dataframe(blood_df, hide_index=True)
-    chart_col.plotly_chart(
-        px.bar(
-            blood_df.melt(id_vars="Група", value_vars=["Реципієнтів", "Донорів"]),
-            x="Група",
-            y="value",
-            color="variable",
-            barmode="group",
-            labels={"value": "Кількість", "variable": ""},
-        )
-    )
+    chart_col.plotly_chart(backend.blood_figure(blood_df), theme=None, key="blood_chart")
