@@ -412,76 +412,145 @@ def heatmap_figure(similarity, recipient_ids, donor_ids, pairs, show_text):
     return fig
 
 
-def step_figure(step, recipient_labels, donor_labels):
-    "Hunagrian demostration step"
-    matrix = np.array(step["M"])
-    if step["zeros"]:
-        heat_values, colorscale, value_min, value_max = (
-            (matrix == 0).astype(int),
-            [[0, "#eef1f5"], [1, "#9be3b0"]],
-            0,
-            1,
-        )
-    else:
-        heat_values, colorscale, value_min, value_max = (
-            matrix,
-            [[0, "#f1f5f9"], [1, "#93c5fd"]],
-            0,
-            max(int(matrix.max()), 1),
-        )
-    size = len(matrix)
-    fig = go.Figure(
-        go.Heatmap(
-            z=heat_values,
-            x=donor_labels,
-            y=recipient_labels,
-            text=matrix,
-            texttemplate="%{text}",
-            textfont=dict(size=22, color="#111"),
-            colorscale=colorscale,
-            zmin=value_min,
-            zmax=value_max,
-            showscale=False,
-            hoverinfo="skip",
-            xgap=3,
-            ygap=3,
-        )
-    )
-    for covered_row in step["rows"]:
-        fig.add_shape(
-            type="line",
-            x0=-0.5,
-            x1=size - 0.5,
-            y0=covered_row,
-            y1=covered_row,
-            line={"color": "#e11d48", "width": 6},
-        )
-    for covered_col in step["cols"]:
-        fig.add_shape(
-            type="line",
-            x0=covered_col,
-            x1=covered_col,
-            y0=-0.5,
-            y1=size - 0.5,
-            line={"color": "#e11d48", "width": 6},
-        )
-    for recipient_index, donor_index in step["assign"]:
-        fig.add_shape(
-            type="rect",
-            x0=donor_index - 0.5,
-            x1=donor_index + 0.5,
-            y0=recipient_index - 0.5,
-            y1=recipient_index + 0.5,
-            line={"color": "#15803d", "width": 5},
-        )
-    fig.update_yaxes(type="category", autorange="reversed")
-    fig.update_xaxes(type="category", side="top")
+# colours shared with the report figures (matching/report_plots.py)
+INK, INK_2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+METHOD_COLORS = {"hungarian": "#257de0", "auction": "#f47230", "greedy": "#00b894"}
+REPORT_COLORS = {
+    "Hungarian": "#257de0",
+    "Auction": "#f47230",
+    "Greedy": "#00b894",
+    "scipy": "#85008a",
+}
+REPORT_SYMBOLS = {
+    "Hungarian": "circle",
+    "Auction": "square",
+    "Greedy": "triangle-up",
+    "scipy": "diamond",
+}
+REPORT_FOLDER = Path(__file__).parent / "report" / "figures"
+
+def _report_layout(fig, title, height):
+    "White background, light grid, title on the left - like the report figures"
     fig.update_layout(
-        height=380,
-        margin=dict(l=10, r=10, t=50, b=10),
+        title={"text": title, "x": 0.01, "xanchor": "left", "font": {"size": 16, "color": INK}},
+        height=height,
+        margin={"l": 10, "r": 10, "t": 50, "b": 10},
         paper_bgcolor="white",
         plot_bgcolor="white",
-        font={"color": "#111", "size": 14},
+        font={"color": INK_2, "size": 13},
+        showlegend=False,
+    )
+    fig.update_xaxes(showgrid=True, gridcolor=GRID, linecolor=AXIS, zeroline=False, automargin=True)
+    fig.update_yaxes(showgrid=False, linecolor=AXIS, zeroline=False, automargin=True, ticksuffix=" ")
+    return fig
+
+
+def comparison_figures(comparison_df):
+    """Methods comparison charts in the report style (matching/report_plots.py):
+    loss vs. optimum (like greedy_gap.png), number of pairs and time on a log axis."""
+    keys = {name: key for key, name in METHODS.items()}
+    df = comparison_df.copy()
+    colors = [METHOD_COLORS[keys[name]] for name in df["Метод"]]
+    best = df["Сума схожості"].max()
+    df["Втрата, %"] = (100 * (best - df["Сума схожості"]) / best).round(2) if best > 0 else 0.0
+    figures = {}
+
+    def bars(column, title, fmt, log=False):
+        fig = go.Figure(
+            go.Bar(
+                x=df[column],
+                y=df["Метод"],
+                orientation="h",
+                marker_color=colors,
+                width=0.6,
+                text=[fmt(value) for value in df[column]],
+                textposition="outside",
+                cliponaxis=False,
+                textfont={"color": INK},
+                hovertemplate="%{y}: %{text}<extra></extra>",
+            )
+        )
+        _report_layout(fig, title, 80 + 55 * len(df))
+        fig.update_yaxes(autorange="reversed")
+        if log:
+            positive = df[column][df[column] > 0]
+            low = np.log10(positive.min()) if len(positive) else -3
+            high = np.log10(positive.max()) if len(positive) else 0
+            fig.update_xaxes(
+                type="log", title="мс (лог. шкала)", dtick=1,
+                range=[np.floor(low) - 0.2, high + 0.25 * max(high - low, 1) + 0.3],
+            )
+        else:
+            top = float(df[column].max())
+            fig.update_xaxes(range=[0, top * 1.2 if top > 0 else 1])
+        return fig
+
+    figures["loss"] = bars(
+        "Втрата, %", "Наскільки метод гірший за оптимум (сума схожості)", lambda v: f"{v:.2f}%"
+    )
+    figures["pairs"] = bars("Пар", "Кількість пар", lambda v: f"{int(v)}")
+    figures["time"] = bars("Час, мс", "Час виконання", lambda v: f"{v:g} мс", log=True)
+    return figures
+
+
+def blood_figure(blood_df):
+    "Recipients and donors per blood group, report style"
+    fig = go.Figure()
+    for column, color in (("Реципієнтів", "#257de0"), ("Донорів", "#f47230")):
+        fig.add_trace(
+            go.Bar(
+                x=blood_df["Група"],
+                y=blood_df[column],
+                name=column,
+                marker_color=color,
+                text=blood_df[column],
+                textposition="outside",
+                cliponaxis=False,
+                textfont={"color": INK},
+            )
+        )
+    _report_layout(fig, "Групи крові", 380)
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(showgrid=True, gridcolor=GRID, title="кількість")
+    fig.update_layout(
+        barmode="group",
+        showlegend=True,
+        legend={"orientation": "h", "x": 1, "xanchor": "right", "y": 1.08, "font": {"color": INK_2}},
+    )
+    return fig
+
+
+def report_time_figure():
+    "time.png from the report as an interactive chart (report/figures/time.csv), or None"
+    path = REPORT_FOLDER / "time.csv"
+    if not path.exists():
+        return None
+    df = pd.read_csv(path)
+    fig = go.Figure()
+    for solver, group in df.groupby("solver", sort=False):
+        group = group.sort_values("n")
+        fig.add_trace(
+            go.Scatter(
+                x=group["n"],
+                y=group["time"] * 1000,
+                name=solver,
+                mode="lines+markers",
+                line={"color": REPORT_COLORS.get(solver), "width": 2.5},
+                marker={"symbol": REPORT_SYMBOLS.get(solver, "circle"), "size": 9},
+                customdata=group["m"],
+                hovertemplate=f"{solver}<br>n = %{{x}}, m = %{{customdata}}<br>%{{y:.3g}} мс<extra></extra>",
+            )
+        )
+    _report_layout(fig, "Час роботи алгоритмів призначення (бенчмарк зі звіту)", 440)
+    sizes = sorted(df["n"].unique())
+    fig.update_xaxes(
+        type="log", tickvals=sizes, ticktext=[str(size) for size in sizes],
+        title="n - кількість реципієнтів (донорів m = 1.5*n)",
+    )
+    fig.update_yaxes(type="log", showgrid=True, gridcolor=GRID, dtick=1, title="час, мс (лог. шкала)")
+    fig.update_layout(
+        showlegend=True,
+        legend={"x": 0.01, "y": 0.99, "bgcolor": "rgba(0,0,0,0)", "font": {"color": INK_2}},
     )
     return fig
 
@@ -823,146 +892,6 @@ def explain_pair(
         f"стане {forced['total']:.1f} замість {total(similarity, pairs):.1f} "
         f"({difference:+.1f})."
     )
-
-
-def cover_zeros(cost_matrix):
-    "func for algorithm demonstration"
-    size = len(cost_matrix)
-    row_of_column = [-1] * size
-
-    def try_row(row, seen):
-        for column in range(size):
-            if cost_matrix[row, column] == 0 and column not in seen:
-                seen.add(column)
-                if row_of_column[column] == -1 or try_row(row_of_column[column], seen):
-                    row_of_column[column] = row
-                    return True
-        return False
-
-    for row in range(size):
-        try_row(row, set())
-    matched_rows = {row for row in row_of_column if row != -1}
-    visited_rows = {row for row in range(size) if row not in matched_rows}
-    visited_cols, stack = set(), list(visited_rows)
-    while stack:
-        row = stack.pop()
-        for column in range(size):
-            if cost_matrix[row, column] == 0 and column not in visited_cols:
-                visited_cols.add(column)
-                next_row = row_of_column[column]
-                if next_row != -1 and next_row not in visited_rows:
-                    visited_rows.add(next_row)
-                    stack.append(next_row)
-    covered_rows = [row for row in range(size) if row not in visited_rows]
-    covered_cols = sorted(visited_cols)
-    pairs = [
-        (row_of_column[column], column)
-        for column in range(size)
-        if row_of_column[column] != -1
-    ]
-    return pairs, covered_rows, covered_cols
-
-
-def hungarian_steps(similarity):
-    "Hungarian algorithm steps"
-    similarity = np.array(similarity, dtype=int)
-    size = len(similarity)
-    steps = []
-
-    def add(title, text, matrix, rows=(), cols=(), assign=(), zeros=True):
-        steps.append(
-            dict(
-                title=title,
-                text=text,
-                M=np.array(matrix).copy(),
-                rows=list(rows),
-                cols=list(cols),
-                assign=list(assign),
-                zeros=zeros,
-            )
-        )
-
-    add(
-        "Вихідна матриця схожості, %",
-        "Рядки - реципієнти, стовпці - донори. Треба вибрати по одній клітинці "
-        "з кожного рядка й стовпця так, щоб сума була найбільшою.",
-        similarity,
-        zeros=False,
-    )
-    max_value = int(similarity.max())
-    cost_matrix = max_value - similarity
-    add(
-        "Від максимуму до мінімуму",
-        f"Алгоритм шукає мінімум, тому рахуємо витрати: {max_value} − схожість. "
-        "Тепер найкращі пари мають найменші числа.",
-        cost_matrix,
-    )
-    cost_matrix = cost_matrix - cost_matrix.min(axis=1, keepdims=True)
-    add(
-        "Редукція рядків",
-        "Віднімаємо від кожного рядка його мінімум. У кожному рядку є хоча б один нуль (зелені клітинки).",
-        cost_matrix,
-    )
-    cost_matrix = cost_matrix - cost_matrix.min(axis=0, keepdims=True)
-    add(
-        "Редукція стовпців",
-        "Те саме для стовпців: тепер нуль є і в кожному рядку, і в кожному стовпці.",
-        cost_matrix,
-    )
-    for _ in range(100):
-        zero_pairs, covered_rows, covered_cols = cover_zeros(cost_matrix)
-        n_lines = len(covered_rows) + len(covered_cols)
-        if n_lines >= size:
-            add(
-                f"Покриття нулів: {n_lines} ліній з {size}",
-                "Потрібно рівно n ліній, щоб покрити всі нулі, а це означає, що серед нулів "
-                "існує повне призначення (зелені рамки). Воно і є оптимальним.",
-                cost_matrix,
-                covered_rows,
-                covered_cols,
-                zero_pairs,
-            )
-            final = zero_pairs
-            break
-        add(
-            f"Покриття нулів: {n_lines} ліній з {size}",
-            "Нулі покриваються меншою кількістю ліній, ніж n, тож повного призначення "
-            "з нулів ще нема. Коригуємо матрицю.",
-            cost_matrix,
-            covered_rows,
-            covered_cols,
-        )
-        uncovered_mask = np.ones((size, size), dtype=bool)
-        uncovered_mask[covered_rows, :] = False
-        uncovered_mask[:, covered_cols] = False
-        min_uncovered = int(cost_matrix[uncovered_mask].min())
-        cost_matrix = cost_matrix.copy()
-        cost_matrix[uncovered_mask] -= min_uncovered
-        for row in covered_rows:
-            for column in covered_cols:
-                cost_matrix[row, column] += min_uncovered
-        add(
-            f"Коригування матриці (m = {min_uncovered})",
-            f"Найменше непокрите число m = {min_uncovered}. Віднімаємо його від непокритих клітинок "
-            "і додаємо до клітинок на перетині двох ліній: з'являються нові нулі.",
-            cost_matrix,
-        )
-    else:
-        final = cover_zeros(cost_matrix)[0]
-    total_similarity = int(
-        sum(
-            similarity[recipient_index, donor_index]
-            for recipient_index, donor_index in final
-        )
-    )
-    add(
-        "Результат",
-        f"Обране призначення на вихідній матриці дає суму схожості {total_similarity}.",
-        similarity,
-        assign=final,
-        zeros=False,
-    )
-    return steps
 
 
 # ---------------------------------------------------------------- data analysis tab
