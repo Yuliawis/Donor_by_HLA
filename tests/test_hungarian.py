@@ -4,7 +4,7 @@ import sys
 from itertools import permutations
 import numpy as np
 from scipy.optimize import linear_sum_assignment
-from tests.checks import check, check_close, check_raises, summary
+from tests.checks import check, check_close, check_true, check_raises, summary
 
 from matching.hungarian_algorithm import solve, hungarian
 from matching.common import get_random_similarity_matrix, build_cost, decode
@@ -123,6 +123,38 @@ def scipy_comparison():
                     + (", fractional scores" if fractional_scores else ""),
                     solve(similarity, threshold)["total"],
                     scipy_total,
+                )
+            )
+    return results
+
+
+def potentials():
+    """Checks the optimality certificate (potentials returned by hungarian)."""
+    results = []
+    for n, m in [(5, 5), (10, 15), (50, 80)]:
+        for threshold in [0, 60]:
+            similarity = get_random_similarity_matrix(n, m, seed=n + m)
+            cost = build_cost(similarity, threshold)
+            col_of_row, total_cost, u, v = hungarian(cost)
+            reduced = cost - u[:, None] - v
+
+            results.append(
+                check_close(
+                    f"{n=}, {threshold=}, sum(u) + sum(v) = total cost",
+                    u.sum() + v.sum(),
+                    total_cost,
+                )
+            )
+            results.append(
+                check_true(
+                    f"{n=}, {threshold=}, chosen pairs have a reduced cost of 0",
+                    np.allclose(reduced[np.arange(n), col_of_row], 0),
+                )
+            )
+            results.append(
+                check_true(
+                    f"{n=}, {threshold=}, every reduced cost is non-negative",
+                    bool(np.all(reduced >= -1e-9)),
                 )
             )
     return results
