@@ -1,5 +1,7 @@
 """Code that implements greedy algorithm"""
 
+import numpy as np
+
 from matching.common import build_cost, decode
 
 
@@ -8,28 +10,36 @@ def greedy(cost):
     Greedy algorithm: repeatedly takes the cheapest pair whose
     recipient and donor (column) are both still free.
 
+    Forbidden pairs (inf) can never be chosen, so they are dropped first.
+    The allowed pairs are sorted by cost at once with np.argsort (fast, in C),
+    then we walk through them from the cheapest one.
+
     Returns col_of_row: column index of cost matrix for each row.
     """
-    n = len(cost)
-    m = len(cost[0])
+    cost = np.asarray(cost, dtype=float)
+    n, k = cost.shape
 
-    pairs = [(cost[i][j], i, j) for i in range(n) for j in range(m)]
-    pairs.sort()
+    # only allowed pairs (finite cost), in row-major order
+    rows, cols = np.nonzero(np.isfinite(cost))
+    # sort them by cost; "stable" keeps row-major order on ties
+    order = np.argsort(cost[rows, cols], kind="stable")
+    rows, cols = rows[order].tolist(), cols[order].tolist()
 
-    used_recipients = set()
-    used_donors = set()
+    row_used = [False] * n
+    col_used = [False] * k
     col_of_row = [None] * n
+    matched = 0
 
-    for _, recipient, donor in pairs:
-        if recipient in used_recipients or donor in used_donors:
+    for recipient, donor in zip(rows, cols):
+        if row_used[recipient] or col_used[donor]:
             continue
 
         col_of_row[recipient] = donor
+        row_used[recipient] = True
+        col_used[donor] = True
 
-        used_donors.add(donor)
-        used_recipients.add(recipient)
-
-        if len(used_recipients) == n:
+        matched += 1
+        if matched == n:
             break
 
     return col_of_row

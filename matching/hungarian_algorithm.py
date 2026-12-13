@@ -43,11 +43,10 @@ def hungarian(cost):
 
         r_old = row_of_col[d]
         while r_old != -1:
-            for d_next in np.argwhere(~settled).ravel():
-                d_next_dist = cost[r_old, d_next] - u[r_old] - v[d_next]
-                if dist[d] + d_next_dist < dist[d_next]:
-                    dist[d_next] = dist[d] + d_next_dist
-                    prev[d_next] = r_old
+            new_dist = dist[d] + cost[r_old] - u[r_old] - v
+            better = ~settled & (new_dist < dist)
+            dist[better] = new_dist[better]
+            prev[better] = r_old
 
             masked = np.where(settled, np.inf, dist)
             d = np.argmin(masked)
