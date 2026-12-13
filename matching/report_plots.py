@@ -7,8 +7,12 @@ Run from the project root (takes a few minutes because of n = 2000):
     python -m matching.report_plots --sizes 10 100 500 --repeats 1   # quick check
 
 Saves to report/figures/:
-    time.png, greedy_gap.png, auction_eps.png  - figures
-    time.csv, auction_eps.csv                  - the same numbers as tables
+    time.png, greedy_gap.png, auction_eps.png, threshold.png  - figures
+    algo_hungarian.png, algo_auction.png,
+    algo_greedy.png, algo_scipy.png              - one figure per algorithm
+    murty.png                                    - Murty: time vs k, loss of i-th assignment
+    time.csv, auction_eps.csv, threshold.csv,
+    murty_time.csv, murty_loss.csv               - the same numbers as tables
 """
 
 import argparse
@@ -19,7 +23,7 @@ import time
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 
-from matching import auction_algorithm
+from matching import auction_algorithm, murty_algorithm
 from matching.benchmark import SOLVERS, run_benchmark
 from matching.common import build_cost, get_random_similarity_matrix
 from scipy.optimize import linear_sum_assignment
@@ -259,6 +263,172 @@ def plot_eps(rows):
     save(fig, "auction_eps.png")
 
 
+# ---------------------------------------------------------------------------
+# 4. one figure per algorithm: time and quality vs n
+# ---------------------------------------------------------------------------
+FILE_NAMES = {"Hungarian": "hungarian", "Auction": "auction", "Greedy": "greedy", "scipy": "scipy"}
+
+
+def plot_per_algorithm(rows):
+    """For every algorithm: two small charts side by side, time vs n and loss vs n."""
+    sizes = sorted({r["n"] for r in rows})
+    max_gap = max(r["gap"] for r in rows)
+
+    for name in SOLVERS:
+        own = [r for r in rows if r["solver"] == name]
+        xs = [r["n"] for r in own]
+        fig, (ax_t, ax_g) = plt.subplots(1, 2, figsize=(9, 3.8))
+
+        for ax in (ax_t, ax_g):
+            ax.set_xscale("log")
+            ax.set_xticks(sizes)
+            ax.set_xticks([], minor=True)
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}"))
+            ax.set_xlabel("n - кількість реципієнтів")
+
+        ax_t.plot(xs, [r["time"] for r in own], color=COLORS[name],
+                  linewidth=2, marker=MARKERS[name], markersize=6)
+        ax_t.set_yscale("log")
+        ax_t.yaxis.set_major_formatter(FuncFormatter(seconds))
+        ax_t.set_ylabel("час виконання (лог. шкала)")
+        ax_t.set_title("Час", loc="left", color=INK)
+
+        ax_g.plot(xs, [r["gap"] for r in own], color=COLORS[name],
+                  linewidth=2, marker=MARKERS[name], markersize=6)
+        # the same y scale for every algorithm, so the figures can be compared
+        ax_g.set_ylim(-0.03 * max_gap, max_gap * 1.15)
+        ax_g.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}%"))
+        ax_g.set_ylabel("втрата відносно оптимуму")
+        ax_g.set_title("Точність", loc="left", color=INK)
+
+        fig.suptitle(f"{name}: час і точність залежно від n (поріг {THRESHOLD}%)",
+                     x=0.01, ha="left", color=INK, fontsize=12)
+        fig.tight_layout()
+        save(fig, f"algo_{FILE_NAMES[name]}.png")
+
+
+# ---------------------------------------------------------------------------
+# 5. effect of the threshold on every algorithm
+# ---------------------------------------------------------------------------
+def threshold_experiment(n=500, thresholds=(40, 50, 60, 70, 80, 90), repeats=3):
+    """Time and quality of every algorithm for different thresholds."""
+    rows = []
+    for threshold in thresholds:
+        print(f"\nthreshold {threshold}%")
+        for row in run_benchmark([n], threshold, repeats):
+            rows.append({"threshold": threshold, **row})
+    return rows
+
+
+def plot_threshold(rows):
+    """Two small charts side by side: time vs threshold and loss vs threshold."""
+    n = rows[0]["n"]
+    fig, (ax_t, ax_g) = plt.subplots(1, 2, figsize=(9, 4))
+
+    for name in SOLVERS:
+        own = [r for r in rows if r["solver"] == name]
+        xs = [r["threshold"] for r in own]
+        style = {"color": COLORS[name], "linewidth": 2, "marker": MARKERS[name],
+                 "markersize": 6, "label": name}
+        ax_t.plot(xs, [r["time"] for r in own], **style)
+        ax_g.plot(xs, [r["gap"] for r in own], **style)
+
+    for ax in (ax_t, ax_g):
+        ax.set_xticks(sorted({r["threshold"] for r in rows}))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}%"))
+        ax.set_xlabel("поріг сумісності")
+
+    ax_t.set_ylim(0, max(r["time"] for r in rows) * 1.15)
+    ax_t.yaxis.set_major_formatter(FuncFormatter(seconds))
+    ax_t.set_ylabel("час виконання")
+    ax_t.set_title("Час", loc="left", color=INK)
+    ax_t.legend(loc="upper right", fontsize=9)
+
+    ax_g.set_ylim(bottom=-0.05 * max(r["gap"] for r in rows) - 0.01)
+    ax_g.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}%"))
+    ax_g.set_ylabel("втрата відносно оптимуму")
+    ax_g.set_title("Точність", loc="left", color=INK)
+    ax_g.annotate("Hungarian, Auction, scipy: 0%\n(лінії збігаються)",
+                  (0.03, 0.95), xycoords="axes fraction", va="top",
+                  color=INK_2, fontsize=9)
+
+    fig.suptitle(f"Вплив порогу сумісності на всі алгоритми (n = {n})",
+                 x=0.01, ha="left", color=INK, fontsize=12)
+    fig.tight_layout()
+    save(fig, "threshold.png")
+
+
+# ---------------------------------------------------------------------------
+# 6. Murty: k best assignments
+# ---------------------------------------------------------------------------
+# Murty's series are sizes n (ordered), so they use one blue ramp, light -> dark
+MURTY_COLORS = ["#84b9f3", "#257de0", "#0e3d7e"]
+MURTY_MARKERS = ["o", "s", "D"]
+
+
+def murty_experiment(sizes=(20, 50, 100), ks=(1, 5, 10, 20, 50)):
+    """
+    For every n: time of k_best() for different k, and how much worse
+    the i-th assignment is than the best one (i = 1..max k).
+    """
+    time_rows, loss_rows = [], []
+    for n in sizes:
+        similarity = get_random_similarity_matrix(n, int(1.5 * n))
+        for k in ks:
+            start = time.perf_counter()
+            result = murty_algorithm.k_best(similarity, k, THRESHOLD)
+            t = time.perf_counter() - start
+            time_rows.append({"n": n, "k": k, "time": t, "found": len(result)})
+            print(f"Murty n={n:4d} k={k:3d}  {t:8.3f} s", flush=True)
+
+        best = result[0]["total"]  # result of the largest k
+        for i, assignment in enumerate(result, start=1):
+            loss = 100 * (best - assignment["total"]) / best if best else 0.0
+            loss_rows.append({"n": n, "i": i, "total": assignment["total"], "loss": loss})
+    return time_rows, loss_rows
+
+
+def plot_murty(time_rows, loss_rows):
+    """Two small charts side by side: time vs k and loss of the i-th assignment."""
+    sizes = sorted({r["n"] for r in time_rows})
+    fig, (ax_t, ax_g) = plt.subplots(1, 2, figsize=(9, 4))
+
+    for n, color, marker in zip(sizes, MURTY_COLORS, MURTY_MARKERS):
+        own_t = [r for r in time_rows if r["n"] == n]
+        ax_t.plot([r["k"] for r in own_t], [r["time"] for r in own_t], color=color,
+                  linewidth=2, marker=marker, markersize=6, label=f"n = {n}")
+        own_l = [r for r in loss_rows if r["n"] == n]
+        ax_g.plot([r["i"] for r in own_l], [r["loss"] for r in own_l], color=color,
+                  linewidth=2, drawstyle="steps-post", label=f"n = {n}")
+
+    ax_t.set_xticks(sorted({r["k"] for r in time_rows}))
+    ax_t.set_yscale("log")
+    ax_t.yaxis.set_major_formatter(FuncFormatter(seconds))
+    ax_t.set_xlabel("k - скільки найкращих розподілів шукаємо")
+    ax_t.set_ylabel("час виконання (лог. шкала)")
+    ax_t.set_title("Час", loc="left", color=INK)
+    ax_t.legend(loc="lower right", fontsize=9)
+
+    max_loss = max(r["loss"] for r in loss_rows)
+    ax_g.set_ylim(-0.05 * max(max_loss, 0.1), max(max_loss, 0.1) * 1.2)
+    ax_g.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}%"))
+    ax_g.set_xlabel("i - номер розподілу (1 = найкращий)")
+    ax_g.set_ylabel("втрата відносно найкращого")
+    ax_g.set_title("Наскільки гірші наступні розподіли", loc="left", color=INK)
+    ax_g.legend(loc="center right", fontsize=9)
+    zero = [n for n in sizes
+            if all(r["loss"] == 0 for r in loss_rows if r["n"] == n)]
+    if len(zero) > 1:
+        names = ", ".join(f"n = {n}" for n in zero)
+        ax_g.annotate(f"{names}: 0% (лінії збігаються)", (0.97, 0.06),
+                      xycoords="axes fraction", ha="right", color=INK_2, fontsize=9)
+
+    fig.suptitle(f"Алгоритм Мерті: k найкращих розподілів (поріг {THRESHOLD}%)",
+                 x=0.01, ha="left", color=INK, fontsize=12)
+    fig.tight_layout()
+    save(fig, "murty.png")
+
+
 def main():
     """Command line entry point."""
     parser = argparse.ArgumentParser(
@@ -285,11 +455,22 @@ def main():
     write_csv(rows, "time.csv")
     plot_time(rows)
     plot_greedy_gap(rows)
+    plot_per_algorithm(rows)
 
     print()
     eps_rows = eps_experiment(n=args.eps_n, repeats=args.repeats)
     write_csv(eps_rows, "auction_eps.csv")
     plot_eps(eps_rows)
+
+    threshold_rows = threshold_experiment(n=args.eps_n, repeats=args.repeats)
+    write_csv(threshold_rows, "threshold.csv")
+    plot_threshold(threshold_rows)
+
+    print()
+    murty_time, murty_loss = murty_experiment()
+    write_csv(murty_time, "murty_time.csv")
+    write_csv(murty_loss, "murty_loss.csv")
+    plot_murty(murty_time, murty_loss)
 
 
 if __name__ == "__main__":
