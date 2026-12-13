@@ -84,6 +84,8 @@
 
 ## Запуск
 
+Встановити залежності: `pip install -r requirements.txt`.
+
 Вебзастосунок: `streamlit run app.py`.
 
 Термінал (`cli.py`, та сама логіка з `backend.py`; потрібні лише `numpy`, `pandas`, `scipy`):

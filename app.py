@@ -39,7 +39,7 @@ sources = (
     ["Згенерувати"] + (["Готові набори"] if presets else []) + ["Завантажити файл"]
 )
 with st.sidebar:
-    st.title("🧬 HLA-підбір")
+    st.title("HLA-підбір")
     data_source = st.radio("Джерело даних", sources)
     if data_source == "Згенерувати":
         n_recipients_input = st.slider("Реципієнтів (N)", 1, 200, 12)

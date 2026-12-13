@@ -1,0 +1,18 @@
+# Install: pip install -r requirements.txt
+# Tested with Python 3.14, numpy 2.4, pandas 3.0, streamlit 1.68,
+# plotly 7.2, matplotlib 3.10, scipy 1.17, pytest 9.2
+
+# core: algorithms, scoring, CLI (cli.py)
+numpy>=1.24
+pandas>=2.0
+
+# web GUI (streamlit run app.py)
+streamlit>=1.30
+plotly>=5.0
+
+# benchmarks and report figures (matching/benchmark.py, matching/report_plots.py)
+matplotlib>=3.7
+scipy>=1.10
+
+# tests
+pytest>=7.0
