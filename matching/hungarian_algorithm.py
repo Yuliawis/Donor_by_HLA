@@ -85,7 +85,7 @@ def solve(similarity, threshold):
     Best assignment of donors to recipients.
 
     similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
-    threshold: minimum similarity to make a pair (e.g. 60%).
+    threshold: minimum similarity to make a pair (e.g. 50%).
 
     Returns a dict:
     - pairs: donor index for each recipient, or None (no donor);

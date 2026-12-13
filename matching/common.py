@@ -10,7 +10,7 @@ def build_cost(similarity, threshold):
     Turns a similarity matrix into a cost matrix.
 
     similarity: n x m similarity matrix (0-100), rows = recipients, columns = donors.
-    threshold: minimum similarity to make a pair (e.g. 60%).
+    threshold: minimum similarity to make a pair (e.g. 50%).
 
     Returns a matrix (n x (m + n)):
     - first m columns: 100 - similarity (inf if below threshold);

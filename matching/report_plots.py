@@ -31,7 +31,7 @@ from scipy.optimize import linear_sum_assignment
 OUT_DIR = os.path.join("report", "figures")
 DEFAULT_SIZES = [10, 50, 100, 200, 500, 1000, 2000]
 BIG_N = 1000  # from this size every algorithm is run once instead of `repeats` times
-THRESHOLD = 60
+THRESHOLD = 50
 
 # --- colour per algorithm
 COLORS = {
