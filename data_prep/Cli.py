@@ -1,17 +1,13 @@
 """Командний рядок для всього пайплайну: файл -> матриця схожості -> пари.
 
 Запускати з кореня репозиторію (там, де лежать папки matching/ і scoring/):
-
     # створити готовий набір (small, medium або large)
     python -m data_prep.cli generate --preset small
-
     # або набір із власними параметрами
     python -m data_prep.cli generate --recipients 10 --donors 15 --seed 5 --out my.json
-
     # підібрати пари (id на R це реципієнти, id на D це донори)
     python -m data_prep.cli match --people data_prep/datasets/small.json --threshold 30
 """
-
 import argparse
 import csv
 import sys
@@ -22,12 +18,11 @@ from data_prep.person import PersonError, load_people, save_people
 
 DATASETS_FOLDER = Path(__file__).parent / "datasets"
 
-
 def make_parser():
     parser = argparse.ArgumentParser(description="Підбір донорів за HLA: файл -> матриця -> пари")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    # --- generate ---
+    # generate
     gen = commands.add_parser("generate", help="створити синтетичний набір людей")
     gen.add_argument("--preset", choices=list(PRESETS), help="готовий набір: small, medium або large")
     gen.add_argument("--recipients", type=int, default=5, help="скільки реципієнтів")
@@ -36,7 +31,7 @@ def make_parser():
     gen.add_argument("--missing-rate", type=float, default=0.0, help="ймовірність відсутнього локуса, 0..1")
     gen.add_argument("--out", help="куди зберегти файл")
 
-    # --- match ---
+    # match
     match = commands.add_parser("match", help="підібрати пари реципієнт-донор")
     match.add_argument("--people", required=True, help="JSON-файл, де R... це реципієнти, а D... донори")
     match.add_argument("--algorithm", choices=["hungarian", "auction", "greedy"], default="hungarian")
@@ -44,7 +39,6 @@ def make_parser():
     match.add_argument("--no-blood-check", action="store_true", help="не перевіряти групу крові")
     match.add_argument("--out", help="зберегти результат у CSV-файл")
     return parser
-
 
 def run_generate(args):
     if args.preset:
@@ -62,7 +56,7 @@ def run_generate(args):
 
 
 def run_match(args):
-    # Імпортуємо тут, щоб generate працював і без папок matching/ та scoring/
+    # імпортуємо тут, щоб generate працював і без папок matching/ та scoring/
     from scoring.similarity import mismatches, similarity_matrix
 
     if args.algorithm == "hungarian":
@@ -72,7 +66,7 @@ def run_match(args):
     else:
         from matching.greedy import solve
 
-    # 1. Файл: ділимо людей на реципієнтів і донорів за першою літерою id
+    # ділимо людей на реципієнтів і донорів за першою літерою id
     people = load_people(args.people)
     recipients = [p for p in people if p.id.startswith("R")]
     donors = [p for p in people if p.id.startswith("D")]
@@ -83,13 +77,13 @@ def run_match(args):
     if len(recipients) > len(donors):
         raise ValueError("реципієнтів не може бути більше, ніж донорів")
 
-    # 2. Матриця схожості (рядки це реципієнти, стовпчики це донори)
+    # матриця схожості (рядки це реципієнти, стовпчики це донори)
     r_dicts = [p.to_dict() for p in recipients]
     d_dicts = [p.to_dict() for p in donors]
     matrix = similarity_matrix(r_dicts, d_dicts, check_blood=not args.no_blood_check)
     print(f"Матриця схожості: {len(recipients)} реципієнтів x {len(donors)} донорів")
 
-    # 3. Пари
+    # пари
     result = solve(matrix, args.threshold)
     rows = []
     for i, recipient in enumerate(recipients):
