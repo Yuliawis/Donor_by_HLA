@@ -9,11 +9,9 @@
       гомозигота: обидві алелі однакові, наприклад ["B*07:02", "B*07:02"];
       відсутній локус: його просто немає в словнику hla.
 """
-
 import json
 from data_prep.hla_parser import LOCI, HLAParseError, normalize_allele, parse_allele
 BLOOD_TYPES = ("O", "A", "B", "AB")
-
 
 class PersonError(ValueError):
     """Дані людини неправильні."""
@@ -26,7 +24,6 @@ def check_blood_type(blood_type):
             f"{', '.join(BLOOD_TYPES)} (без резусу, великими літерами) або null"
         )
     return blood_type
-
 
 def check_locus(locus, alleles):
     """Перевіряє алелі одного локуса. Повертає список із двох чистих алелей.
@@ -130,7 +127,6 @@ def load_people(path):
         seen_ids.add(person.id)
         people.append(person)
     return people
-
 
 def save_people(people, path):
     """Записує людей у JSON: одна людина в одному рядку."""
