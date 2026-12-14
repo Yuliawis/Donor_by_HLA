@@ -2,10 +2,8 @@
   - алелі обираються за частотами з AFND (папка frequencies/, популяція England North West);
   - група крові за розподілом NHS Blood and Transplant;
   - однаковий seed завжди дає однакових людей.
-
 Спрощення: локуси обираються незалежно один від одного (гаплотипи не враховано).
 """
-
 import csv
 import random
 from pathlib import Path
@@ -13,11 +11,8 @@ from data_prep.hla_parser import LOCI, HLAParseError, normalize_allele
 from data_prep.person import Person
 
 FREQ_FOLDER = Path(__file__).parent / "frequencies"
-
-# Частки груп крові (NHS Blood and Transplant, донори, лютий 2026, резус не враховано)
 BLOOD_FREQ = {"O": 0.50, "A": 0.36, "B": 0.11, "AB": 0.03}
 
-# Три готові набори: (скільки реципієнтів, скільки донорів, seed)
 PRESETS = {
     "small": (5, 8, 1),
     "medium": (100, 160, 2),
@@ -70,14 +65,13 @@ def make_person(rng, person_id, frequencies, missing_rate=0.0):
     hla = {}
     for locus in LOCI:
         alleles, weights = frequencies[locus]
-        pair = rng.choices(alleles, weights=weights, k=2)   # дві алелі за частотами
+        pair = rng.choices(alleles, weights=weights, k=2)
         if missing_rate > 0 and rng.random() < missing_rate:
-            continue   # цей локус "втрачено"
+            continue   # цей локус втрачено
         hla[locus] = pair
 
     blood_type = rng.choices(list(BLOOD_FREQ), weights=list(BLOOD_FREQ.values()), k=1)[0]
     return Person(person_id, blood_type, hla)
-
 
 def generate_people(n_recipients, n_donors, seed, frequencies=None, missing_rate=0.0):
     """Спочатку реципієнти R1, R2, ..., потім донори D1, D2, ..."""
@@ -88,7 +82,7 @@ def generate_people(n_recipients, n_donors, seed, frequencies=None, missing_rate
     if frequencies is None:
         frequencies = load_frequencies()
 
-    rng = random.Random(seed)   # власний генератор випадкових чисел із seed
+    rng = random.Random(seed)   # генератор випадкових чисел із seed
     people = []
     for number in range(1, n_recipients + 1):
         people.append(make_person(rng, f"R{number}", frequencies, missing_rate))
