@@ -168,6 +168,7 @@ def main():
         + edge_cases()
         + error_cases()
         + scipy_comparison()
+        + potentials()
     )
     sys.exit(summary(results))
 
