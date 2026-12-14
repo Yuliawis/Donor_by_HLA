@@ -26,6 +26,7 @@ can be written before or after the command name.
 
 import argparse
 import csv
+import math
 import os
 import random
 import sys
@@ -133,9 +134,9 @@ def load_data(args):
             raise ValueError(f"набору {path} немає; створіть його: python -m data_prep.Cli generate --preset {preset_name}")
         recipients, donors = backend.people_from_bytes(path.read_bytes())
         source = f"готовий набір {preset_name}"
-    if args.max_recipients:
+    if args.max_recipients is not None:
         recipients = recipients[: args.max_recipients]
-    if args.max_donors:
+    if args.max_donors is not None:
         donors = donors[: args.max_donors]
     if args.save_data:
         Path(args.save_data).write_bytes(backend.people_to_json(recipients + donors))
@@ -403,6 +404,8 @@ def cmd_murty(ctx):
     if any(distributions[p]["total"] < distributions[p + 1]["total"] - TOLERANCE for p in range(len(distributions) - 1)):
         print("[!] Розподіли Мерті не впорядковані від кращого до гіршого.")
     if len(distributions) < 2:
+        if args.diff:
+            print("Знайдено лише один розподіл, тому --diff нема з чим порівнювати.")
         return
     shown = [args.diff] if args.diff else range(2, len(distributions) + 1)
     for number in shown:
@@ -462,7 +465,7 @@ def cmd_scenario(ctx):
     args = ctx.args
     title("Сценарії: що буде, якщо донори випадуть або прийдуть нові")
     rng = random.Random(args.scenario_seed)
-    removed = list(args.remove or [])
+    removed = list(dict.fromkeys(args.remove or []))  # without repeats, order kept
     for person_id in removed:
         ctx.donor_index(person_id)
     for _ in range(args.drop_random):
@@ -711,7 +714,7 @@ def common_parser(suppress=False):
     source.add_argument("--preset", choices=list(PRESETS), help="готовий набір з data_prep/datasets (за замовчуванням small)")
     source.add_argument("--generate", nargs=2, type=int, metavar=("N", "M"), help="згенерувати N реципієнтів і M донорів")
     data.add_argument("--seed", type=int, default=d(42), help="seed для --generate (за замовчуванням 42)")
-    data.add_argument("--missing-rate", type=float, default=d(0.0), help="ймовірність відсутнього локуса, 0..0.5")
+    data.add_argument("--missing-rate", type=float, default=d(0.0), help="ймовірність відсутнього локуса, 0..1")
     data.add_argument("--max-recipients", type=int, metavar="N", help="взяти лише перших N реципієнтів")
     data.add_argument("--max-donors", type=int, metavar="M", help="взяти лише перших M донорів")
     data.add_argument("--save-data", metavar="FILE", help="зберегти поточні дані у JSON")
@@ -790,6 +793,33 @@ def make_parser():
     return parser
 
 
+MAX_GENERATE = 5000
+
+
+def check_args(args):
+    "Reject values that would silently give wrong results. Raises ValueError with a clear message."
+    if not 0 <= args.threshold <= 100:
+        raise ValueError("--threshold має бути від 0 до 100")
+    if args.k < 1 or args.backups < 0:
+        raise ValueError("-k має бути >= 1, --backups >= 0")
+    if not all(math.isfinite(w) and w >= 0 for w in args.weights) or sum(args.weights) == 0:
+        raise ValueError("--weights: ваги мають бути скінченними числами >= 0, і хоча б одна з них > 0")
+    if args.generate and max(args.generate) > MAX_GENERATE:
+        raise ValueError(f"--generate: не більше {MAX_GENERATE} реципієнтів і донорів")
+    at_least_one = {
+        "--max-recipients": args.max_recipients,
+        "--max-donors": args.max_donors,
+        "--repeat": getattr(args, "repeat", None),
+        "--rows": getattr(args, "rows", None),
+        "--cols": getattr(args, "cols", None),
+    }
+    for option, value in at_least_one.items():
+        if value is not None and value < 1:
+            raise ValueError(f"{option} має бути >= 1")
+    if getattr(args, "delay", 0) < 0:
+        raise ValueError("--delay має бути >= 0")
+
+
 def main(argv=None):
     global USE_COLOR
     for stream in (sys.stdout, sys.stderr):
@@ -802,16 +832,16 @@ def main(argv=None):
     if USE_COLOR and sys.platform == "win32":
         os.system("")  # turns on ANSI colours in the Windows console
     try:
-        if not 0 <= args.threshold <= 100:
-            raise ValueError("--threshold має бути від 0 до 100")
-        if args.k < 1 or args.backups < 0:
-            raise ValueError("-k має бути >= 1, --backups >= 0")
+        check_args(args)
         ctx = Context(args)
         summary(ctx)
         args.func(ctx)
     except (PersonError, FrequencyError, ValueError, RuntimeError, OSError) as error:
         print(f"Помилка: {error}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nПерервано.", file=sys.stderr)
+        return 130
     return 0
 
 
